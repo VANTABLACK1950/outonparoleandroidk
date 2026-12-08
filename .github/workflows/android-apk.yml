@@ -37,6 +37,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
+          sed -i 's|#include "external/stb_vorbis.c"|#define STB_VORBIS_HEADER_ONLY\n#include "external/stb_vorbis.c"|' src/vorbis.c
           python3 - << 'EOF'
           from pathlib import Path
 
