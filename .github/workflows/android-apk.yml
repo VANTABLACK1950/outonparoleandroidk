@@ -33,10 +33,41 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Install FFmpeg, fetch raylib & generate game assets
+      - name: Install FFmpeg, patch GLES3, fetch raylib & generate assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
+          python3 - << 'EOF'
+          from pathlib import Path
+          p = Path("src/render.c")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace(
+              "precision highp sampler2DShadow;",
+              "precision highp sampler2DShadow;\\nprecision highp sampler2DArray;\\nprecision highp usampler2D;",
+              1,
+          )
+          s = s.replace(
+              "glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);",
+              "#ifdef __ANDROID__\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);\n#else\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);\n#endif",
+              1,
+          )
+          s = s.replace(
+              "glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA16F, w, h);",
+              "#ifdef __ANDROID__\n    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);\n#else\n    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA16F, w, h);\n#endif",
+              1,
+          )
+          s = s.replace(
+              "T.res_tex = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, GL_LINEAR);",
+              "#ifdef __ANDROID__\n    T.res_tex = make_tex(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);\n#else\n    T.res_tex = make_tex(w, h, GL_RGBA16F, GL_RGBA, GL_FLOAT, GL_LINEAR);\n#endif",
+              1,
+          )
+          s = s.replace(
+              "T.b_tex[i] = make_tex(T.bw[i], T.bh[i], GL_R11F_G11F_B10F, GL_RGB, GL_FLOAT, GL_LINEAR);",
+              "#ifdef __ANDROID__\n        T.b_tex[i] = make_tex(T.bw[i], T.bh[i], GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);\n#else\n        T.b_tex[i] = make_tex(T.bw[i], T.bh[i], GL_R11F_G11F_B10F, GL_RGB, GL_FLOAT, GL_LINEAR);\n#endif",
+              1,
+          )
+          p.write_text(s, encoding="utf-8")
+          EOF
           mkdir -p raw build
           git clone --depth 1 https://github.com/raysan5/raylib.git raw/raylib
           python3 tools/pack_sfx.py
