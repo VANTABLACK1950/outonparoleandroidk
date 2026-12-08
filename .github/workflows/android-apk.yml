@@ -33,7 +33,7 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Install FFmpeg, patch GLES3 & CMake, fetch raylib & generate assets
+      - name: Install FFmpeg, patch Android fixes, fetch raylib & generate assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
@@ -70,7 +70,32 @@ jobs:
           )
           p.write_text(s, encoding="utf-8")
 
-          # 2. Force ES 3.0 context in raylib and export ANativeActivity_onCreate
+          # 2. Patch src/main.c: native fullscreen InitWindow(0,0) + always focused on Android
+          m = Path("src/main.c")
+          ms = m.read_text(encoding="utf-8")
+          ms = ms.replace(
+              'InitWindow(offscreen ? 960 : w, offscreen ? 540 : h, "Out on Parole");',
+              '#ifdef __ANDROID__\n    InitWindow(0, 0, "Out on Parole");\n#else\n    InitWindow(offscreen ? 960 : w, offscreen ? 540 : h, "Out on Parole");\n#endif',
+              1,
+          )
+          ms = ms.replace(
+              "bool focused = hidden || IsWindowFocused();",
+              "#ifdef __ANDROID__\n        bool focused = true;\n#else\n        bool focused = hidden || IsWindowFocused();\n#endif",
+              1,
+          )
+          m.write_text(ms, encoding="utf-8")
+
+          # 3. Patch src/hud.c: direct touch tap support in main/pause menus
+          h = Path("src/hud.c")
+          hs = h.read_text(encoding="utf-8")
+          hs = hs.replace(
+              "    Vector2 pointer = GetMousePosition();\n    bool pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);",
+              "    Vector2 pointer = GetMousePosition();\n    bool pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);\n#ifdef __ANDROID__\n    static int prev_tc = 0;\n    int tc = GetTouchPointCount();\n    if (tc > 0) pointer = GetTouchPosition(0);\n    if (tc > 0 && prev_tc == 0) pressed = true;\n    prev_tc = tc;\n#endif",
+              1,
+          )
+          h.write_text(hs, encoding="utf-8")
+
+          # 4. Force ES 3.0 context in raylib and export ANativeActivity_onCreate
           cm = Path("android/app/src/main/cpp/CMakeLists.txt")
           cs = cm.read_text(encoding="utf-8")
           cs = cs.replace(
