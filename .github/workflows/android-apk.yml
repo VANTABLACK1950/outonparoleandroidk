@@ -33,16 +33,26 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Install FFmpeg, patch Android fixes, fetch raylib & generate assets
+      - name: Install FFmpeg, patch Android fixes & 480p perf, fetch raylib & generate assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
           python3 - << 'EOF'
           from pathlib import Path
 
-          # 1. Patch src/render.c for strict OpenGL ES 3.0
+          # 1. Patch src/render.c for strict OpenGL ES 3.0 + 480p + low-end GPU defaults
           p = Path("src/render.c")
           s = p.read_text(encoding="utf-8")
+          s = s.replace(
+              "int render_quality = 2;",
+              "#ifdef __ANDROID__\nint render_quality = 0;\n#else\nint render_quality = 2;\n#endif",
+              1,
+          )
+          s = s.replace(
+              "glGetIntegerv(GL_VIEWPORT, vp);",
+              "glGetIntegerv(GL_VIEWPORT, vp);\n#ifdef __ANDROID__\n    if (h > 480) { w = (w * 480) / h; h = 480; }\n#endif",
+              1,
+          )
           s = s.replace(
               "precision highp sampler2DShadow;",
               "precision highp sampler2DShadow;\\nprecision highp sampler2DArray;\\nprecision highp usampler2D;",
@@ -51,6 +61,11 @@ jobs:
           s = s.replace(
               "glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);",
               "#ifdef __ANDROID__\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);\n#else\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SH_SIZE, SH_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);\n#endif",
+              1,
+          )
+          s = s.replace(
+              "glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadow_size, shadow_size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);",
+              "#ifdef __ANDROID__\n        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadow_size, shadow_size, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, NULL);\n#else\n        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadow_size, shadow_size, 0, GL_DEPTH_COMPONENT, GL_FLOAT, NULL);\n#endif",
               1,
           )
           s = s.replace(
