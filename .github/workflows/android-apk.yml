@@ -33,7 +33,7 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Install FFmpeg, patch Android fixes & 480p perf, fetch raylib & generate assets
+      - name: Install FFmpeg, patch Android fixes & audio, fetch raylib & generate assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
@@ -110,7 +110,41 @@ jobs:
           )
           h.write_text(hs, encoding="utf-8")
 
-          # 4. Force ES 3.0 context in raylib and export ANativeActivity_onCreate
+          # 4. Patch src/out.c: raylib OpenSL ES / AAudio stream for Android
+          o = Path("src/out.c")
+          osrc = o.read_text(encoding="utf-8")
+          android_audio = """#elif defined(__ANDROID__)
+          #include "raylib.h"
+          static AudioStream astream;
+          static bool aopen;
+          static void android_audio_cb(void *buffer, unsigned int frames) {
+              if (fill) fill((float *)buffer, frames);
+              else memset(buffer, 0, frames * 8);
+          }
+          void out_close(void) {
+              if (aopen) {
+                  StopAudioStream(astream);
+                  UnloadAudioStream(astream);
+                  CloseAudioDevice();
+                  aopen = false;
+              }
+          }
+          int out_open(fill_fn f) {
+              fill = f;
+              InitAudioDevice();
+              if (!IsAudioDeviceReady()) return 0;
+              SetAudioStreamBufferSizeDefault(FR);
+              astream = LoadAudioStream(44100, 32, 2);
+              SetAudioStreamCallback(astream, android_audio_cb);
+              PlayAudioStream(astream);
+              aopen = true;
+              return 1;
+          }
+          #else"""
+          osrc = osrc.replace("#else\n#include <dlfcn.h>", android_audio + "\n#include <dlfcn.h>", 1)
+          o.write_text(osrc, encoding="utf-8")
+
+          # 5. Force ES 3.0 context in raylib and export ANativeActivity_onCreate
           cm = Path("android/app/src/main/cpp/CMakeLists.txt")
           cs = cm.read_text(encoding="utf-8")
           cs = cs.replace(
