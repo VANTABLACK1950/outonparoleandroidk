@@ -33,8 +33,9 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Fetch raylib & generate game assets
+      - name: Install FFmpeg, fetch raylib & generate game assets
         run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
           mkdir -p raw build
           git clone --depth 1 https://github.com/raysan5/raylib.git raw/raylib
           python3 tools/pack_sfx.py
