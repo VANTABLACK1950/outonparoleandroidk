@@ -33,12 +33,14 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy
 
-      - name: Install FFmpeg, patch GLES3, fetch raylib & generate assets
+      - name: Install FFmpeg, patch GLES3 & CMake, fetch raylib & generate assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
           sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
           python3 - << 'EOF'
           from pathlib import Path
+
+          # 1. Patch src/render.c for strict OpenGL ES 3.0
           p = Path("src/render.c")
           s = p.read_text(encoding="utf-8")
           s = s.replace(
@@ -67,7 +69,28 @@ jobs:
               1,
           )
           p.write_text(s, encoding="utf-8")
+
+          # 2. Force ES 3.0 context in raylib and export ANativeActivity_onCreate
+          cm = Path("android/app/src/main/cpp/CMakeLists.txt")
+          cs = cm.read_text(encoding="utf-8")
+          cs = cs.replace(
+              'set(GRAPHICS "GRAPHICS_API_OPENGL_ES3" CACHE STRING "" FORCE)',
+              'set(GRAPHICS "GRAPHICS_API_OPENGL_ES3" CACHE STRING "" FORCE)\nset(OPENGL_VERSION "ES 3.0" CACHE STRING "" FORCE)',
+              1,
+          )
+          cs += '\ntarget_link_options(outonparole PRIVATE "-Wl,-u,ANativeActivity_onCreate")\n'
+          cm.write_text(cs, encoding="utf-8")
+
+          bg = Path("android/app/build.gradle")
+          bs = bg.read_text(encoding="utf-8")
+          bs = bs.replace(
+              '"-DGRAPHICS=GRAPHICS_API_OPENGL_ES3"',
+              '"-DGRAPHICS=GRAPHICS_API_OPENGL_ES3", "-DOPENGL_VERSION=ES 3.0"',
+              1,
+          )
+          bg.write_text(bs, encoding="utf-8")
           EOF
+
           mkdir -p raw build
           git clone --depth 1 https://github.com/raysan5/raylib.git raw/raylib
           python3 tools/pack_sfx.py
