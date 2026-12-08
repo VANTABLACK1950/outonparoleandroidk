@@ -36,6 +36,7 @@ jobs:
       - name: Install FFmpeg, fetch raylib & generate game assets
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
+          sed -i 's/\bmode_t\b/hud_mode_t/g' src/hud.c
           mkdir -p raw build
           git clone --depth 1 https://github.com/raysan5/raylib.git raw/raylib
           python3 tools/pack_sfx.py
